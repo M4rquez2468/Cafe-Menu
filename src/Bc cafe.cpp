@@ -11,7 +11,7 @@
 //     ./bc_cafe            (bc_cafe.exe on Windows)
 //
 // Using it: type the number of an option and press Enter. 0 goes back.
-//   1. What's being served right now (uses your computer's clock)
+//   1. What's being served right now (uses Eastern time, worked out from UTC)
 //   2. Pick a day and meal (the next 7 days)
 //   3. Browse a station (a meal today, or everything it makes)
 //   4. Search dishes and ingredients
@@ -203,7 +203,7 @@ public:
     Date(int y, int m, int d);
 
     static Date today();
-    static int nowMinutes();        // minutes since midnight, by the computer's clock
+    static int nowMinutes();        // minutes since midnight, Eastern time
 
     Date addDays(int n) const;
     int weekday() const;            // 0 = Monday ... 6 = Sunday
@@ -492,6 +492,44 @@ string formatTime(int minutes) {
 // Date code
 // ============================================================================
 
+// ---------- Eastern time ----------
+// Benedict College is in Columbia, SC, on US Eastern time. Online compilers
+// like Codeboard run on servers set to UTC, so localtime() there comes out
+// 5 hours ahead. Instead, the program takes UTC and converts it to Eastern
+// itself, so the clock is right no matter where the program runs.
+const int EASTERN_STANDARD_OFFSET = -5;   // EST = UTC-5 (EDT = UTC-4 in summer)
+
+// Is this moment (given in Eastern *standard* time) inside daylight saving time?
+// US rule: DST runs from 2 AM on the 2nd Sunday of March to 2 AM on the
+// 1st Sunday of November.
+// [CONCEPT: Function (non-member)] isDaylightSaving() is a plain function that belongs to no class.
+bool isDaylightSaving(const tm& est) {
+    int month = est.tm_mon;                                     // 0 = January
+    if (month > 2 && month < 10) return true;                   // April - October
+    if (month < 2 || month > 10) return false;                  // December - February
+    int firstDayWeekday = (est.tm_wday - (est.tm_mday - 1) % 7 + 7) % 7;   // 0 = Sunday
+    int firstSunday = 1 + (7 - firstDayWeekday) % 7;
+    if (month == 2) {                                           // March
+        int secondSunday = firstSunday + 7;
+        if (est.tm_mday != secondSunday) return est.tm_mday > secondSunday;
+        return est.tm_hour >= 2;                                // starts 2 AM EST
+    }
+    // November
+    if (est.tm_mday != firstSunday) return est.tm_mday < firstSunday;
+    return est.tm_hour < 1;                                     // ends 2 AM EDT = 1 AM EST
+}
+
+// The current date and time in Eastern time, worked out from UTC.
+// [CONCEPT: Function (non-member)] easternNow() is a plain function that belongs to no class.
+tm easternNow() {
+    time_t now = time(NULL);
+    time_t standard = now + EASTERN_STANDARD_OFFSET * 3600;
+    tm est = *gmtime(&standard);
+    if (!isDaylightSaving(est)) return est;
+    time_t daylight = standard + 3600;
+    return *gmtime(&daylight);
+}
+
 // Noon on a date, as the <ctime> library's tm. mktime() fixes values that
 // spill over (day 32 becomes the 1st of the next month) and fills in the weekday.
 // [CONCEPT: Function (non-member)] toTm() is a plain function that belongs to no class.
@@ -526,21 +564,19 @@ Date::Date(int y, int m, int d) {
 
 // [CONCEPT: Function (external)] Date::today is a member function written outside the class body, using Date::
 Date Date::today() {
-    time_t now = time(NULL);
-    tm* t = localtime(&now);
+    tm t = easternNow();
     // [CONCEPT: Constructor] Creating a Date with no arguments calls the default constructor Date().
     Date d;
-    d.year = t->tm_year + 1900;
-    d.month = t->tm_mon;
-    d.day = t->tm_mday;
+    d.year = t.tm_year + 1900;
+    d.month = t.tm_mon;
+    d.day = t.tm_mday;
     return d;
 }
 
 // [CONCEPT: Function (external)] Date::nowMinutes is a member function written outside the class body, using Date::
 int Date::nowMinutes() {
-    time_t now = time(NULL);
-    tm* t = localtime(&now);
-    return t->tm_hour * 60 + t->tm_min;
+    tm t = easternNow();
+    return t.tm_hour * 60 + t.tm_min;
 }
 
 // [CONCEPT: Function (external)] Date::addDays is a member function written outside the class body, using Date::
